@@ -49,6 +49,14 @@ _BARE_DAY_REG = re.compile(
     re.IGNORECASE,
 )
 
+# A chunk with nothing but such a fragment, e.g. "from the 31st".
+_LONE_DAY_REG = re.compile(
+    r"(?:(?:the|from|between|on)\s+)*\d{1,2}(?:st|nd|rd|th)?\.?", re.IGNORECASE
+)
+
+# A date in a month that has every day number, unlike e.g. April.
+_LONG_MONTH_DATE = datetime(2000, 1, 1)
+
 # What has to separate the bare day fragment above from the full date after
 # it, in the original text, for the two to count as one explicit range, e.g.
 # "-" in "12th - 13th April 2019" or "to" in "from the 28th to the 2nd of
@@ -781,6 +789,17 @@ class _ExactLanguageSearch:
                 parser._settings = settings
         return parsed_item, is_relative
 
+    def is_day_missing_from_month(
+        self, parser: DateDataParser, item: str, original: str
+    ) -> bool:
+        """Return whether *item*, which could not be parsed, is a day number
+        that only lacks a date because the month that it is relative to does
+        not have that day, e.g. "31st" in April."""
+        if not _LONE_DAY_REG.fullmatch(original.strip()):
+            return False
+        parsed_item, _ = self.parse_item(parser, item, item, _LONG_MONTH_DATE, True)
+        return parsed_item["date_obj"] is not None
+
     def parse_found_objects(  # noqa: PLR0912, PLR0915
         self,
         parser: DateDataParser,
@@ -809,17 +828,23 @@ class _ExactLanguageSearch:
         need_relative_base = True
         if settings.RELATIVE_BASE:
             need_relative_base = False
+        # How many of the first *counted* items of *parsed* have a date.
+        found = counted = 0
         for i, item in enumerate(to_parse):
+            found += sum(
+                date_data["date_obj"] is not None for date_data, _ in parsed[counted:]
+            )
+            counted = len(parsed)
             if (
                 limit is not None
-                and len(parsed) >= limit
+                and found >= limit
                 # A connector that ends the last date, e.g. "and" in
                 # "yesterday and", is trimmed only if another date follows,
                 # and so is a bare day fragment, e.g. "12th" in "12th - 13th
                 # April 2019", which needs the date after it to be resolved
                 # by _fix_date_range_fragments.
                 and (
-                    len(parsed) > limit
+                    found > limit
                     or (
                         substrings[-1].rsplit(" ", 1)[-1].lower() not in skip
                         and not _BARE_DAY_REG.search(substrings[-1].strip())
@@ -842,6 +867,12 @@ class _ExactLanguageSearch:
                     relative_base = _last_relative_base(parsed[-1:], relative_base)
                     substrings.append(_clean_substring(original[i], skip))
                     continue
+            elif self.is_day_missing_from_month(parser, item, original[i]):
+                # Kept without a date, for _fix_date_range_fragments to either
+                # find its date or drop it.
+                parsed.append((parsed_item, is_relative))
+                substrings.append(_clean_substring(original[i], skip))
+                continue
             else:
                 quantity_split = (
                     self.split_off_trailing_quantity(
@@ -959,6 +990,10 @@ class _ExactLanguageSearch:
         a month if that places it after the date that closes the range. A
         fragment for which no valid day in either month would do that is
         dropped, rather than left with its first, wrong, resolution.
+
+        A fragment that has no date yet, because the month it was resolved
+        against does not have that day, e.g. "31st" in April, is also dropped
+        unless it opens such a range.
         """
         # The original text position of each substring, needed to tell a
         # range connector between two of them from an unrelated one, e.g. a
@@ -971,7 +1006,11 @@ class _ExactLanguageSearch:
             if position != -1:
                 start = position + len(substring)
 
-        drop: set[int] = set()
+        drop = {
+            i
+            for i, (date_data, _) in enumerate(parsed)
+            if date_data["date_obj"] is None
+        }
         for i in range(len(parsed) - 1):
             current_item, current_is_relative = parsed[i]
             next_item, next_is_relative = parsed[i + 1]
@@ -1005,6 +1044,7 @@ class _ExactLanguageSearch:
                 ),
                 current_is_relative,
             )
+            drop.discard(i)
 
         if not drop:
             return parsed, substrings

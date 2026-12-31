@@ -3881,6 +3881,70 @@ class TestTranslateSearch(BaseTestCase):
     @parameterized.expand(
         [
             param(
+                text="31st - 13th April 2019",
+                relative_base=datetime.datetime(2000, 4, 1),
+                expected=[
+                    ("31st", datetime.datetime(2019, 3, 31)),
+                    ("13th April 2019", datetime.datetime(2019, 4, 13)),
+                ],
+            ),
+            param(
+                text="the 30th - 13th February 2019",
+                relative_base=datetime.datetime(2001, 2, 1),
+                expected=[
+                    ("the 30th", datetime.datetime(2019, 1, 30)),
+                    ("13th February 2019", datetime.datetime(2019, 2, 13)),
+                ],
+            ),
+            param(
+                text="The event runs from the 31st to the 2nd of January 2024",
+                relative_base=datetime.datetime(2000, 6, 1),
+                expected=[
+                    ("from the 31st", datetime.datetime(2023, 12, 31)),
+                    ("the 2nd of January 2024", datetime.datetime(2024, 1, 2)),
+                ],
+            ),
+            # Neither March before the 5th nor February has a 30th.
+            param(
+                text="30th - 5th March 2019",
+                relative_base=datetime.datetime(2001, 2, 1),
+                expected=[("5th March 2019", datetime.datetime(2019, 3, 5))],
+            ),
+            # Not a range, so the 31st is that of the relative base, which does
+            # not exist.
+            param(
+                text="It is the 31st. Deadline: 13 April 2019",
+                relative_base=datetime.datetime(2000, 4, 1),
+                expected=[("13 April 2019", datetime.datetime(2019, 4, 13))],
+            ),
+            param(
+                text="the 31st, the 30th, 13 April 2019",
+                relative_base=datetime.datetime(2001, 2, 1),
+                expected=[("13 April 2019", datetime.datetime(2019, 4, 13))],
+            ),
+            param(
+                text="It is the 31st",
+                relative_base=datetime.datetime(2000, 4, 1),
+                expected=None,
+            ),
+        ]
+    )
+    def test_search_dates_range_start_missing_from_relative_base_month(
+        self,
+        text: str,
+        relative_base: datetime.datetime,
+        expected: list[tuple[str, datetime.datetime]] | None,
+    ) -> None:
+        settings = {"RELATIVE_BASE": relative_base}
+        self.assertEqual(search_dates(text, settings=settings), expected)
+        self.assertEqual(
+            search_first_date(text, settings=settings),
+            expected[0] if expected else None,
+        )
+
+    @parameterized.expand(
+        [
+            param(
                 text="12th - 13th April 2019",
                 expected=[
                     ("12th", datetime.datetime(2019, 4, 12, 0, 0)),
