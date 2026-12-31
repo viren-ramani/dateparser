@@ -22,6 +22,13 @@ today = datetime.datetime.now()
 relative_base = datetime.datetime(2020, 2, 13, 20, 7, 6)
 
 
+def today_in(year: int) -> datetime.datetime:
+    """Return today's date in *year*, or February 28th if today is February
+    29th and *year* is not a leap year."""
+    midnight = datetime.datetime(today.year, today.month, today.day)
+    return midnight + relativedelta(year=year)
+
+
 class TestTranslateSearch(BaseTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -675,8 +682,8 @@ class TestTranslateSearch(BaseTestCase):
                 "en",
                 "2014 was good! October was excellent! Friday, 21 was especially good!",
                 [
-                    ("2014", datetime.datetime(2014, today.month, today.day, 0, 0)),
-                    ("October", datetime.datetime(2014, 10, today.day, 0, 0)),
+                    ("2014", today_in(2014)),
+                    ("October", today_in(2014).replace(month=10)),
                     ("Friday, 21", datetime.datetime(2014, 10, 21, 0, 0)),
                 ],
             ),
@@ -855,7 +862,7 @@ class TestTranslateSearch(BaseTestCase):
                 "en",
                 "2014. July 13th July 14th",
                 [
-                    ("2014", datetime.datetime(2014, today.month, today.day, 0, 0)),
+                    ("2014", today_in(2014)),
                     ("July 13th", datetime.datetime(2014, 7, 13, 0, 0)),
                     ("July 14th", datetime.datetime(2014, 7, 14, 0, 0)),
                 ],
@@ -888,7 +895,7 @@ class TestTranslateSearch(BaseTestCase):
                 "en",
                 "2014. July 12th, July 13th, July 14th",
                 [
-                    ("2014", datetime.datetime(2014, today.month, today.day, 0, 0)),
+                    ("2014", today_in(2014)),
                     ("July 12th", datetime.datetime(2014, 7, 12, 0, 0)),
                     ("July 13th", datetime.datetime(2014, 7, 13, 0, 0)),
                     ("July 14th", datetime.datetime(2014, 7, 14, 0, 0)),
@@ -900,8 +907,8 @@ class TestTranslateSearch(BaseTestCase):
                 "1938–1939 marscherade tyska soldater i Österrike samtidigt som "
                 "österrikiska soldater marscherade i Berlin.",
                 [
-                    ("1938", datetime.datetime(1938, today.month, today.day, 0, 0)),
-                    ("1939", datetime.datetime(1939, today.month, today.day, 0, 0)),
+                    ("1938", today_in(1938)),
+                    ("1939", today_in(1939)),
                 ],
             ),
             # German
@@ -1441,7 +1448,7 @@ class TestTranslateSearch(BaseTestCase):
                 languages=["en"],
                 settings=None,
                 expected=[
-                    ("2014", datetime.datetime(2014, today.month, today.day, 0, 0)),
+                    ("2014", today_in(2014)),
                     ("July 13th", datetime.datetime(2014, 7, 13, 0, 0)),
                     ("July 14th", datetime.datetime(2014, 7, 14, 0, 0)),
                 ],
@@ -3946,7 +3953,7 @@ class TestTranslateSearch(BaseTestCase):
             param(
                 text="It is the 4th. Deadline: 13 April 2019",
                 expected=[
-                    ("the 4th", datetime.datetime(today.year, 4, today.day)),
+                    ("the 4th", datetime.datetime(2000, 4, 1)),
                     ("13 April 2019", datetime.datetime(2019, 4, 13, 0, 0)),
                 ],
                 description=(
@@ -3969,7 +3976,10 @@ class TestTranslateSearch(BaseTestCase):
         full date that closes the range, instead of against today's date.
         See https://github.com/scrapinghub/dateparser/issues/522.
         """
-        result = search_dates(text)
+        # "31st" is only found if the month of the relative base has 31 days.
+        result = search_dates(
+            text, settings={"RELATIVE_BASE": datetime.datetime(2000, 1, 1)}
+        )
         self.assertEqual(result, expected)
 
     def test_search_dates_date_range_does_not_affect_unrelated_dates(self) -> None:
@@ -3979,8 +3989,8 @@ class TestTranslateSearch(BaseTestCase):
         """
         result = search_dates("I was born in 1990. I graduated in 2015.")
         expected = [
-            ("in 1990", datetime.datetime(1990, today.month, today.day, 0, 0)),
-            ("in 2015", datetime.datetime(2015, today.month, today.day, 0, 0)),
+            ("in 1990", today_in(1990)),
+            ("in 2015", today_in(2015)),
         ]
         self.assertEqual(result, expected)
 
